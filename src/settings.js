@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { tr } from './i18n.js'
 
 const DEFAULTS = {
-  image: { source: 'http', protocol: 'openai', baseUrl: '', model: '', apiKey: '', size: '1536x1024', quality: '', toolSize: '1536x1024', toolQuality: '', extra: '' },
+  image: { source: 'http', protocol: 'openai', baseUrl: '', model: '', apiKey: '', size: '1536x1024', quality: '', toolSize: '1536x1024', toolQuality: '', browserPath: '', extra: '' },
   // 助手文字模型：空对象表示跟随 DeepSeek Harness 默认模型
   assistant: { provider: '', model: '' },
   voice: '',
@@ -44,7 +44,7 @@ export class Settings {
     const next = structuredClone(current)
     const image = patch.image ?? {}
     if (image.source !== undefined) {
-      if (!['http', 'tool'].includes(image.source)) throw Object.assign(new Error(tr('生图来源无效')), { status: 400 })
+      if (!['http', 'tool', 'web'].includes(image.source)) throw Object.assign(new Error(tr('生图来源无效')), { status: 400 })
       next.image.source = image.source
     }
     if (image.protocol !== undefined) {
@@ -63,6 +63,7 @@ export class Settings {
         next.image[key] = image[key].trim()
       }
     }
+    if (typeof image.browserPath === 'string') next.image.browserPath = image.browserPath.trim().slice(0, 500)
     if (typeof image.baseUrl === 'string') {
       let url = image.baseUrl.trim().replace(/\/+$/, '')
       if (next.image.protocol === 'bailian') {
@@ -113,13 +114,26 @@ export class Settings {
   }
 }
 
-export function imageReady(settings, toolAvailable = false) {
+/**
+ * 生图是否就绪。
+ * - http：要地址、模型、密钥；
+ * - tool：宿主要有订阅生图工具；
+ * - web：只要本机能找到 Chrome/Edge（模型没连上时也有内置画面兜底）。
+ */
+export function imageReady(settings, toolAvailable = false, options = {}) {
+  if (settings.image.source === 'web') return options.webReady !== false
   if (settings.image.source === 'tool') return toolAvailable
   return Boolean(settings.image.baseUrl && settings.image.model && settings.image.apiKey)
 }
 
 /** 发给浏览器的版本：只告诉它有没有密钥和末四位。 */
-export function publicSettings(settings, toolAvailable = false) {
+export function publicSettings(settings, toolAvailable = false, options = {}) {
   const { apiKey, ...image } = settings.image
-  return { ...settings, image: { ...image, hasKey: Boolean(apiKey), keyHint: apiKey ? apiKey.slice(-4) : '' }, imageToolAvailable: toolAvailable, imageReady: imageReady(settings, toolAvailable) }
+  return {
+    ...settings,
+    image: { ...image, hasKey: Boolean(apiKey), keyHint: apiKey ? apiKey.slice(-4) : '' },
+    imageToolAvailable: toolAvailable,
+    imageReady: imageReady(settings, toolAvailable, options),
+    webBrowser: options.webBrowser ?? null,
+  }
 }

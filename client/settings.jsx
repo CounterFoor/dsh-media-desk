@@ -37,7 +37,7 @@ export function SettingsDialog() {
   React.useEffect(() => {
     if (!open || !settings) return
     const { image } = settings
-    setForm({ source: image.source ?? 'http', protocol: image.protocol ?? 'openai', language: settings.language ?? 'auto', baseUrl: image.baseUrl, model: image.model, apiKey: '', size: image.size, quality: image.quality, toolSize: image.toolSize ?? '1536x1024', toolQuality: image.toolQuality ?? '', extra: image.extra, exportDir: settings.exportDir ?? '', generateImages: settings.generateImages !== false, imageCount: settings.imageCount, shotCount: settings.shotCount })
+    setForm({ source: image.source ?? 'http', browserPath: image.browserPath ?? '', protocol: image.protocol ?? 'openai', language: settings.language ?? 'auto', baseUrl: image.baseUrl, model: image.model, apiKey: '', size: image.size, quality: image.quality, toolSize: image.toolSize ?? '1536x1024', toolQuality: image.toolQuality ?? '', extra: image.extra, exportDir: settings.exportDir ?? '', generateImages: settings.generateImages !== false, imageCount: settings.imageCount, shotCount: settings.shotCount })
     setSample(null)
   }, [open, settings])
   if (!open || !form) return null
@@ -45,7 +45,7 @@ export function SettingsDialog() {
   const set = (key, value) => setForm(f => ({ ...f, [key]: value }))
   const payload = () => ({
     language: form.language,
-    image: { source: form.source, protocol: form.protocol, baseUrl: form.baseUrl, model: form.model, apiKey: form.apiKey, size: form.size, quality: form.quality, toolSize: form.toolSize, toolQuality: form.toolQuality, extra: form.extra },
+    image: { source: form.source, browserPath: form.browserPath, protocol: form.protocol, baseUrl: form.baseUrl, model: form.model, apiKey: form.apiKey, size: form.size, quality: form.quality, toolSize: form.toolSize, toolQuality: form.toolQuality, extra: form.extra },
     exportDir: form.exportDir, generateImages: form.generateImages, imageCount: Number(form.imageCount), shotCount: Number(form.shotCount),
   })
   const activePreset = PRESETS.find(p => p.baseUrl && p.baseUrl === form.baseUrl && (p.protocol ?? 'openai') === form.protocol)?.id ?? (form.baseUrl ? 'custom' : null)
@@ -71,13 +71,22 @@ export function SettingsDialog() {
         <div className="md-field">
           <span>{t('生图来源')}</span>
           <div className="md-presets" role="radiogroup" aria-label={t('生图来源')}>
-            {[['http', '图片 API'], ['tool', 'DSH 生成工具']].map(([value, label]) => <button type="button" key={value} role="radio" aria-checked={form.source === value} className={form.source === value ? 'is-on' : ''} onClick={() => set('source', value)}>{t(label)}</button>)}
+            {[['http', '图片 API'], ['tool', 'DSH 生成工具'], ['web', '文本模型']].map(([value, label]) => <button type="button" key={value} role="radio" aria-checked={form.source === value} className={form.source === value ? 'is-on' : ''} onClick={() => set('source', value)}>{t(label)}</button>)}
           </div>
           {form.source === 'tool' ? <>
             <small>{t(settings.imageToolAvailable ? '已检测到生图工具；账号登录和额度以试画结果为准。' : '未找到订阅生图工具，或默认执行器不支持直接调用；请检查插件和执行器后刷新工作台。')}</small>
             <small>{t('复用插件接入 DSH 的订阅生图能力。例如，插件已让你通过 ChatGPT（GPT）订阅在 DSH 中生成图片，工作台就可复用，无需另填图片 API Key。其他国内外服务的订阅也需由插件接入生图功能，并在工作台适配范围内；仅登录订阅或接入聊天模型并不代表支持生图。')}</small>
             <small>{t('当前适配 dsh-plugin-subscriptions。使用的服务、账号及回退规则由该插件决定，工作台不会自动切换到图片 API。')}</small>
             <small>{t('试画和生成图片会消耗订阅账号的生图额度。')}</small>
+          </> : null}
+          {form.source === 'web' ? <>
+            <small>{t('让文本模型把画面写成一张网页，再用本机 Chrome 或 Edge 截成图片：不接生图 API，也不消耗生图额度。')}</small>
+            <small>{settings.webBrowser ? t('已找到浏览器：{path}', { path: settings.webBrowser }) : t('没找到 Chrome 或 Edge。装一个浏览器，或在下面填上它的可执行文件路径。')}</small>
+            <label className="md-field">
+              <span>{t('浏览器路径')}</span>
+              <input value={form.browserPath} onChange={e => set('browserPath', e.target.value)} placeholder="C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" />
+              <small>{t('留空就用系统里已装的 Chrome 或 Edge。')}</small>
+            </label>
           </> : null}
         </div>
         {form.source === 'http' ? <>
@@ -146,9 +155,11 @@ export function SettingsDialog() {
                 <input value={form.extra} onChange={e => set('extra', e.target.value)} placeholder={form.protocol === 'wan' ? '{"negative_prompt":"人物","prompt_extend":false}' : form.protocol === 'bailian' ? '{"prompt_extend":false,"watermark":false}' : '{"output_format":"jpeg"}'} />
                 {form.protocol === 'bailian' ? <small>{t('附加参数会并入百炼请求的 parameters。')}</small> : form.protocol === 'wan' ? <small>{t('附加参数会并入 parameters；negative_prompt 会放进 input。')}</small> : null}
               </label>
-            </> : <div className="md-field-row">
+            </> : form.source === 'tool' ? <div className="md-field-row">
               <label className="md-field"><span>{t('尺寸')}</span><select value={form.toolSize} onChange={e => set('toolSize', e.target.value)}><option value="">{t('工具默认')}</option>{['1024x1024', '1024x1536', '1536x1024', 'auto'].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
               <label className="md-field"><span>{t('质量')}</span><select value={form.toolQuality} onChange={e => set('toolQuality', e.target.value)}><option value="">{t('工具默认')}</option>{['low', 'medium', 'high', 'auto'].map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+            </div> : <div className="md-field-row">
+              <label className="md-field"><span>{t('尺寸')}</span><input value={form.size} onChange={e => set('size', e.target.value)} placeholder="1536x1024" /><small>{t('封面与配图默认 3:2，分镜默认 16:9；写成 宽x高 就按它来。')}</small></label>
             </div>}
           </>
         ) : null}

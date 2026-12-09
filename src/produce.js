@@ -42,6 +42,7 @@ export function normalizePlan(plan, settings, title) {
 
 function parseTarget(target) {
   if (target === 'cover') return { kind: 'cover' }
+  if (target === 'motion') return { kind: 'motion' }
   const match = /^(image|shot):(\d{1,2})$/.exec(String(target))
   return match ? { kind: match[1], index: Number(match[2]) } : null
 }
@@ -50,11 +51,13 @@ function assetAt(production, target) {
   const parsed = parseTarget(target)
   if (!parsed) return null
   if (parsed.kind === 'cover') return production.cover
+  if (parsed.kind === 'motion') return production.motion ?? null
   return (parsed.kind === 'image' ? production.images : production.shots)?.[parsed.index] ?? null
 }
 
 function fullPrompt(production, target, asset) {
   const { kind } = parseTarget(target)
+  if (kind === 'motion') return String(production.cover?.prompt ?? production.coverText ?? production.title ?? '')
   if (kind === 'cover') return coverPrompt(asset.prompt)
   if (kind === 'image') return figurePrompt(asset.prompt)
   return shotPrompt(asset.prompt || asset.visual, production.characters)
@@ -139,11 +142,12 @@ export class Producer {
   /**
    * @param {{store: object, settings: object, callText: Function, generate: Function, ready?: Function}} deps - 存储、设置、文本模型和生图函数。
    */
-  constructor({ store, settings, callText, generate, ready = imageReady }) {
+  constructor({ store, settings, callText, generate, generateMotion, ready = imageReady }) {
     this.store = store
     this.settings = settings
     this.callText = callText
     this.generate = generate
+    this.generateMotion = generateMotion
     this.ready = ready
     this.jobs = new Map()
     this.assets = new Set()
@@ -309,10 +313,10 @@ export class Producer {
   }
 
   /** 生图服务限流（429）时等一会儿再试，最多再试两次；其他错误直接报。 */
-  async generateWithRetry(image, prompt, signal) {
+  async generateWithRetry(image, prompt, signal, kind) {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await this.generate(image, prompt, { signal })
+        return await this.generate(image, prompt, { signal, kind })
       } catch (err) {
         const limited = err?.status === 429 || /429/.test(String(err?.message))
         if (err.permanent || !limited || attempt >= RETRY_WAIT_MS.length || signal?.aborted) throw err
@@ -325,6 +329,7 @@ export class Producer {
   }
 
   async renderAsset(id, target, settings, signal) {
+    if (parseTarget(target)?.kind === 'motion') return this.renderMotion(id, signal)
     let prompt = null
     await this.patch(id, (production) => {
       const asset = assetAt(production, target)
@@ -335,7 +340,7 @@ export class Producer {
     })
     if (!prompt) return
     try {
-      const { buffer, ext } = await this.generateWithRetry(settings.image, prompt, signal)
+      const { buffer, ext } = await this.generateWithRetry(settings.image, prompt, signal, parseTarget(target)?.kind)
       const name = `${newId('g')}${ext}`
       await writeFile(join(this.store.filesDir, name), buffer)
       await this.patch(id, (production) => {
@@ -355,8 +360,44 @@ export class Producer {
     }
   }
 
+  /**
+   * 生成一段循环动效（APNG）。用的是封面那套画面描述，所以视觉上和封面是同一支片子。
+   * @param {string} id - 灵感 id。
+   * @param {AbortSignal} [signal]
+   */
+  async renderMotion(id, signal) {
+    if (typeof this.generateMotion !== 'function') throw Object.assign(new Error(tr('还没有可以生成动效的模型')), { status: 400 })
+    let prompt = ''
+    await this.patch(id, (production) => {
+      production.motion = { ...(production.motion ?? {}), status: 'running', error: null }
+      prompt = fullPrompt(production, 'motion', production.motion)
+    })
+    try {
+      const result = await this.generateMotion(prompt, { signal })
+      const name = `${newId('m')}${result.ext || '.png'}`
+      await writeFile(join(this.store.filesDir, name), result.buffer)
+      await this.patch(id, (production) => {
+        production.motion = { status: 'done', src: `media-desk/files/${name}`, seconds: result.seconds, frames: result.frames, prompt, scene: result.scene }
+      })
+    } catch (err) {
+      if (signal?.aborted) return
+      await this.patch(id, (production) => {
+        production.motion = { ...(production.motion ?? {}), status: 'failed', error: err.message }
+      })
+    }
+  }
+
   /** 单独重画一张。 */
   async regenerate(id, target) {
+    if (parseTarget(target)?.kind === 'motion') {
+      const key = `${id}:motion`
+      if (this.assets.has(key)) return
+      const state = await this.store.read()
+      if (!state.items.find(row => row.id === id)?.production) throw Object.assign(new Error(tr('找不到这条灵感')), { status: 404 })
+      this.assets.add(key)
+      this.renderMotion(id).catch(() => {}).finally(() => this.assets.delete(key))
+      return
+    }
     const settings = await this.settings.read()
     if (!this.ready(settings)) throw Object.assign(new Error(tr('还没有接入生图模型')), { status: 400 })
     if (!parseTarget(target)) throw Object.assign(new Error(tr('目标无效')), { status: 400 })
@@ -381,7 +422,7 @@ export class Producer {
     const state = await this.store.read()
     const production = state.items.find(row => row.id === id)?.production
     if (!production || this.jobs.has(id)) return
-    const stuck = !this.anyAssetActive(id) && [production.cover, ...production.images ?? [], ...production.shots ?? []].some(asset => asset?.status === 'running')
+    const stuck = !this.anyAssetActive(id) && [production.cover, production.motion, ...production.images ?? [], ...production.shots ?? []].some(asset => asset?.status === 'running')
     if (production.status !== 'running' && !stuck) return
     await this.patch(id, (next) => {
       if (next.status === 'running') {
@@ -389,7 +430,7 @@ export class Producer {
         next.stage = 'done'
         next.error = tr('上次成稿被中断了，可以重新开始')
       }
-      for (const asset of [next.cover, ...next.images ?? [], ...next.shots ?? []]) {
+      for (const asset of [next.cover, next.motion, ...next.images ?? [], ...next.shots ?? []]) {
         if (asset && ['pending', 'running'].includes(asset.status)) asset.status = 'idle'
       }
     })

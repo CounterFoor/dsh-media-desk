@@ -31,7 +31,7 @@
 
 Media Desk is a page in the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) sidebar. It opens on a wall of your ideas, one line each. Open one, click **Draft it**, and you get a spoken script, a title, a video cover, images and a six-frame storyboard. Ask for changes in the chat on the left and the draft updates on the right. Then drag the finished piece onto the calendar, publish it, and come back for the numbers.
 
-There are five pages: **Ideas · Content · Schedule · Insights · Styles**. The interface is available in English and Chinese. By default it follows the DeepSeek Harness language, and you can lock it to either one in the plugin settings. When the interface is in English, scripts, titles and storyboards are written in English. The web version also works in a phone browser.
+There are six pages: **Ideas · Content · Publish · Schedule · Insights · Styles**. The Publish page connects WeChat Official Accounts, Zhihu, Xiaohongshu, Douyin and Bilibili: long articles go to WeChat and Zhihu, videos to Douyin, Bilibili and Xiaohongshu, and image posts to Xiaohongshu. Everything is normalized into one format first and then laid out per platform. The interface is available in English and Chinese. By default it follows the DeepSeek Harness language, and you can lock it to either one in the plugin settings. When the interface is in English, scripts, titles and storyboards are written in English. The web version also works in a phone browser.
 
 It works with TikTok, Instagram, YouTube and X as well as Chinese platforms (RedNote, Douyin, Bilibili, WeChat).
 
@@ -49,7 +49,7 @@ It works with TikTok, Instagram, YouTube and X as well as Chinese platforms (Red
 </td>
 <td valign="top">
 <p><b>Everything fills in together.</b></p>
-<p>The layout appears as soon as you open an idea. The title, script, cover, images and six storyboard frames are generated in parallel and appear as each one is ready.</p>
+<p>The layout appears as soon as you open an idea. The title, script, cover, images and six storyboard frames are generated in parallel and appear as each one is ready. When you are done, use <b>Back to ideas</b> at the top left or press Esc; in a narrow sidebar that button floats over the top-left of the sheet instead of riding along with the collapsed chat column.</p>
 <p><b>Script or article, your call.</b></p>
 <p>A script puts one sentence per line in short blocks, ready to read aloud. An article is written in full paragraphs, ready to post. Both get a headline, and both stay close to the style and reference you chose.</p>
 <p><b>Ask for a change.</b></p>
@@ -213,6 +213,17 @@ This is an independent background service operation, not a call on behalf of the
 
 A pure Code Mode / PTC executor currently rejects direct root image-tool calls and is detected as unavailable. Use a native executor supporting direct calls or HTTP images. Missing tools or unsupported host APIs do not affect existing HTTP functionality.
 
+<br>
+
+### Draw with the text model (web rendering)
+
+No image API key at all? Switch the image source to **Text model** and the text model writes the frame as HTML/CSS (gradients, geometry, type, grain and light), which Media Desk screenshots with headless Edge or Chrome and saves as PNG for covers and storyboard frames. It is good at abstract, typographic, minimal and concept frames; for photoreal faces and live-action texture an image API is still the better choice.
+
+Rendering disables scripts, blocks external URLs, allows only loopback pages and sanitizes the HTML first; the browser runs in a temporary directory that is removed afterwards. It needs Edge or Chrome on the machine (Edge ships with Windows); **Generate test image** also confirms the browser works, and you can set an explicit browser path in advanced settings.
+
+**Generate motion** turns a cover into a looping animation: the same page is screenshotted frame by frame with the animation phase shifted, then assembled into an APNG (4 seconds by default). No ffmpeg required — browsers that support APNG, Feishu and similar clients play it directly, and it can be downloaded. Motion is heavier than a still (usually 1-3 MB), so it only runs when you click it, never as part of one-click drafting. It is driven by the CSS animation inside the cover HTML, so it also needs no image API.
+
+
 ## Import your own account
 
 In Styles or Insights, click **Import account** and paste your profile link. Supported: TikTok, Instagram, X, RedNote, Douyin and Bilibili. Your latest public posts and their engagement go into Content and Insights, and Media Desk learns your style from them. Importing again only refreshes the numbers.
@@ -242,7 +253,7 @@ Import only accounts you own. Profile links are sent to Monid and its data provi
 <summary><b>Can it post for me?</b></summary>
 <br>
 
-No. Platforms don't offer a common publishing API, so copy the script or save the folder and post it yourself. Saved folders go to `~/Documents/Media Desk/` by default and include the script, storyboard, cover, images and frames.
+Yes, for the supported flows — and you can still export instead. The Publish page sends long articles to WeChat Official Accounts (official API: AppID + AppSecret, with your IP allowlisted) and Zhihu (log in through your local browser; the assistant fills the editor), videos to Douyin, Bilibili and Xiaohongshu (Douyin and Xiaohongshu use the local browser; Bilibili uses its upload API with an AppID), and image posts to Xiaohongshu. Content is normalized into one format, then laid out per platform's title length, body structure, image count and topic limits. When a login or API is unavailable, or you prefer to post by hand, export a package instead; packages go to `~/Documents/Media Desk/` by default.
 
 </details>
 

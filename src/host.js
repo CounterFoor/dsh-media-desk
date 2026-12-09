@@ -9,11 +9,13 @@ import { defaultExportDir, resolveExportDir, saveProduction } from './export.js'
 import { harvest, harvestText } from './harvest.js'
 import { generateImage } from './images.js'
 import { generateToolImage, imageTool } from './image-tool.js'
+import { findBrowser as findWebBrowser, generateWebImage, generateWebMotion } from './web-image.js'
 import { localIntent } from './intents.js'
 import { computeInsights, exportSkill, proposeRules } from './learn.js'
 import { createMonidRunner, fetchAccount, importPosts, monidStatus, postsToMaterial, resolveAccount, saveCovers } from './monid.js'
 import { applyOps, newId } from './ops.js'
 import { applyRevision, Producer } from './produce.js'
+import { Publisher } from './publish/publisher.js'
 import { publicSettings, Settings, imageReady } from './settings.js'
 import { normalizeStyle, referenceExcerpt, stylePrompts } from './style.js'
 import { dshHome, Store } from './store.js'
@@ -311,7 +313,11 @@ async function route(ctx, store, desk, req, res) {
       const item = state.items.find(row => row.id === id)
       return json(res, 200, { production: item?.production ?? null, status: item?.status, live: desk.producer.status(id) })
     }
-    if (path === 'settings') return json(res, 200, { ...publicSettings(await desk.settings.read(), Boolean(imageTool(ctx))), defaultExportDir: defaultExportDir() })
+    if (path === 'settings') {
+      const settings = await desk.settings.read()
+      const webBrowser = findWebBrowser(settings)
+      return json(res, 200, { ...publicSettings(settings, Boolean(imageTool(ctx)), { webReady: Boolean(webBrowser), webBrowser }), defaultExportDir: defaultExportDir() })
+    }
     if (path === 'models') {
       // 列出 Harness 里已接的提供方和它们公布的模型，给工作台的助手模型选择器用
       const llm = ctx.get('llm')
@@ -329,6 +335,7 @@ async function route(ctx, store, desk, req, res) {
     if (path === 'insights') return json(res, 200, computeInsights(await store.read()))
     if (path === 'monid/status') return json(res, 200, await monidStatus(desk.monid))
     if (path === 'version') return json(res, 200, await desk.versionCheck.read())
+    if (path === 'publish/state') return json(res, 200, await desk.publisher.status())
     return json(res, 404, { error: tr('接口不存在') })
   }
   if (method !== 'POST') return json(res, 405, { error: tr('不支持的方法') })
@@ -389,6 +396,16 @@ async function route(ctx, store, desk, req, res) {
       }, { undoable: false })
       return json(res, 200, { ...saved, state: next })
     }
+    case 'publish/login': return json(res, 200, await desk.publisher.login(String(body.platform ?? ''), body))
+    case 'publish/logout': return json(res, 200, await desk.publisher.logout(String(body.platform ?? '')))
+    case 'publish/settings': return json(res, 200, await desk.publisher.updateSettings(body))
+    case 'publish/preview': return json(res, 200, await desk.publisher.preview({ itemId: String(body.itemId ?? ''), platform: String(body.platform ?? '') }))
+    case 'publish/push': return json(res, 200, await desk.publisher.push({ itemId: String(body.itemId ?? ''), platforms: body.platforms, options: body.options ?? {} }))
+    case 'publish/package': return json(res, 200, await desk.publisher.package({ itemId: String(body.itemId ?? ''), platform: String(body.platform ?? '') }))
+    case 'publish/job.cancel': return json(res, 200, { job: desk.publisher.cancelJob(String(body.jobId ?? '')) })
+    case 'publish/browser.open': return json(res, 200, await desk.publisher.openBrowser(String(body.platform ?? '')))
+    case 'publish/browser.sync': return json(res, 200, await desk.publisher.syncBrowser(String(body.platform ?? '')))
+    case 'publish/browser.shutdown': return json(res, 200, await desk.publisher.browserShutdown())
     case 'produce/reveal': {
       // 路径只取自保存记录，不接受请求里传来的路径
       const state = await store.read()
@@ -407,13 +424,21 @@ async function route(ctx, store, desk, req, res) {
       const after = modelInfo(ctx)
       // 换了模型，上一个模型的失败状态不再算数
       if (before?.provider !== after?.provider || before?.model !== after?.model) Object.assign(modelStatus, { ok: null, error: null })
-      return json(res, 200, { ...publicSettings(updated, Boolean(imageTool(ctx))), defaultExportDir: defaultExportDir(), assistantEffective: modelInfo(ctx)?.label ?? null })
+      const webBrowser = findWebBrowser(updated)
+      return json(res, 200, { ...publicSettings(updated, Boolean(imageTool(ctx)), { webReady: Boolean(webBrowser), webBrowser }), defaultExportDir: defaultExportDir(), assistantEffective: modelInfo(ctx)?.label ?? null })
     }
     case 'settings/test': {
       const settings = await desk.settings.read()
-      if (!desk.producer.ready(settings)) return json(res, 400, { error: tr(settings.image.source === 'tool' ? '未找到订阅生图工具，或默认执行器不支持直接调用；请检查插件和执行器后刷新工作台' : '先填好接口地址、模型和密钥') })
+      if (!desk.producer.ready(settings)) {
+        const message = settings.image.source === 'tool'
+          ? '未找到订阅生图工具，或默认执行器不支持直接调用；请检查插件和执行器后刷新工作台'
+          : settings.image.source === 'web'
+            ? '没找到 Chrome 或 Edge：装一个浏览器，或在设置里填上它的可执行文件路径'
+            : '先填好接口地址、模型和密钥'
+        return json(res, 400, { error: tr(message) })
+      }
       await store.read()
-      const { buffer, ext } = await desk.producer.generate(settings.image, 'A single paper boat on calm water, black and white pencil line art sketch, plain white paper background, no text.')
+      const { buffer, ext } = await desk.producer.generate(settings.image, 'A single paper boat on calm water, black and white pencil line art sketch, plain white paper background, no text.', { kind: 'image' })
       const name = `${newId('t')}${ext}`
       await writeFile(join(store.filesDir, name), buffer)
       return json(res, 200, { src: `media-desk/files/${name}` })
@@ -467,11 +492,25 @@ export default {
     const settings = new Settings(store.root)
     const producer = new Producer({
       store, settings, callText: options => callModel(ctx, options),
-      ready: saved => imageReady(saved, Boolean(imageTool(ctx))),
-      generate: (image, prompt, options) => image.source === 'tool' ? generateToolImage(ctx, image, prompt, options) : generateImage(image, prompt, options),
+      ready: saved => imageReady(saved, Boolean(imageTool(ctx)), { webReady: Boolean(findWebBrowser(saved)) }),
+      generate: (image, prompt, options = {}) => {
+        if (image.source === 'tool') return generateToolImage(ctx, image, prompt, options)
+        // 文本模型出图：把画面写成网页再截成 PNG，模型不可用时用内置画面兜底
+        if (image.source === 'web') return generateWebImage({ image, prompt, kind: options.kind, signal: options.signal, callText: callOptions => callModel(ctx, callOptions), browser: findWebBrowser(image) })
+        return generateImage(image, prompt, options)
+      },
+      // 动效：模型写一段 CSS 动画页面，按时间截帧拼成 APNG（<img> 直接循环播放）
+      generateMotion: (prompt, options = {}) => generateWebMotion({ prompt, seconds: options.seconds, frames: options.frames, signal: options.signal, browser: findWebBrowser(), callText: callOptions => callModel(ctx, callOptions) }),
     })
     const monid = createMonidRunner()
-    const desk = { settings, producer, monid, versionCheck: createVersionCheck() }
+    const publisher = new Publisher({
+      root: store.root,
+      store,
+      filesDir: store.filesDir,
+      assetsDir: ASSETS_DIR,
+      exportDir: () => defaultExportDir(),
+    })
+    const desk = { settings, producer, monid, publisher, versionCheck: createVersionCheck() }
     // 启动时恢复用户在工作台里选过的助手模型
     settings.read().then(saved => setAssistantModel(saved.assistant)).catch(() => {})
     ctx.effect(() => ctx.webServer.register({
@@ -494,5 +533,6 @@ export default {
         }
       },
     }), 'dsh-media-desk: /media-desk routes')
+    ctx.effect(() => () => publisher.close(), 'dsh-media-desk: publish browser cleanup')
   },
 }

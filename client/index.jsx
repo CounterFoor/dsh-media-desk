@@ -8,6 +8,7 @@ import { InsightsView } from './insights.jsx'
 import { StyleView } from './style.jsx'
 import { ScheduleView } from './schedule.jsx'
 import { ModelButton, ModelPicker } from './modelpick.jsx'
+import { PublishView } from './publish.jsx'
 import { SettingsDialog } from './settings.jsx'
 import { Studio } from './studio.jsx'
 import css from './styles.css'
@@ -21,12 +22,13 @@ const PANEL_ID = 'media-desk'
 const NAV = [
   { id: 'home', label: '灵感', navKey: '灵感（导航）' },
   { id: 'content', label: '内容' },
+  { id: 'publish', label: '发布', navKey: '发布（导航）' },
   { id: 'schedule', label: '排期' },
   { id: 'insights', label: '复盘' },
   { id: 'style', label: '风格', navKey: '风格（导航）' },
 ]
 
-const VIEWS = { home: HomeView, content: ContentView, schedule: ScheduleView, insights: InsightsView, style: StyleView }
+const VIEWS = { home: HomeView, content: ContentView, publish: PublishView, schedule: ScheduleView, insights: InsightsView, style: StyleView }
 
 function CaptureDialog() {
   const capture = useDesk(s => s.capture)

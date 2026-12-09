@@ -33,6 +33,16 @@ function AutoText({ value, onCommit, className, label, disabled }) {
   )
 }
 
+/** 「返回灵感」：宽的时候在对话栏顶栏，窄的时候浮在稿面左上角——两种布局都得能一眼找到出口。 */
+function BackToIdeas({ className = '' }) {
+  return (
+    <button type="button" className={`md-back ${className}`} title={t('返回灵感')} onClick={closeItem}>
+      <Icon name="chevL" size={16} />
+      <span>{t('返回灵感')}</span>
+    </button>
+  )
+}
+
 function askAbout(label, text = '') {
   setDesk({ chatQuote: { label, text }, studioDock: true })
 }
@@ -229,6 +239,7 @@ function HeroTile({ item, live, onView }) {
           <div className="md-hero-actions">
             <button type="button" className="md-pill is-primary" onClick={copy}><Icon name="copy" size={14} />{production?.format === 'article' ? t('复制文章') : t('复制脚本')}</button>
             <button type="button" className="md-pill" onClick={save} disabled={saving}><Icon name="save" size={14} />{saving ? t('保存中…') : t('保存')}</button>
+            <button type="button" className="md-pill" disabled={production?.motion?.status === 'running'} onClick={() => (production?.motion?.src ? onView('motion') : regenAsset(item.id, 'motion'))}><Icon name="film" size={14} />{production?.motion?.status === 'running' ? t('生成动效…') : production?.motion?.src ? t('看动效') : t('生成动效')}</button>
             <button type="button" className="md-pill" onClick={() => downloadCover({ src: production.cover?.src, text: production.coverText || production.title }, production.title).catch(err => toast(err.message, { error: true }))}><Icon name="image" size={14} />{t('下载封面')}</button>
             <label className="md-pill md-date-pill">
               <Icon name="calendar" size={14} />{item.scheduledAt ? fmtWhen(item.scheduledAt) : t('排期')}
@@ -413,6 +424,7 @@ function ShotsTile({ item, live, count, open, onToggle, onView }) {
 function assetList(production) {
   return [
     ...(production?.cover?.src || production?.cover ? [{ target: 'cover', asset: production.cover, label: t('视频封面') }] : []),
+    ...(production?.motion?.src || isBusy(production?.motion) ? [{ target: 'motion', asset: production.motion, label: t('封面动效'), note: production?.motion?.seconds ? t('{n} 秒循环', { n: production.motion.seconds }) : undefined }] : []),
     ...(production?.images ?? []).map((asset, i) => ({ target: `image:${i}`, asset, label: t('配图 {n}', { n: i + 1 }), note: asset.caption })),
     ...(production?.shots ?? []).map((asset, i) => ({ target: `shot:${i}`, asset, label: t('第 {n} 镜', { n: i + 1 }), note: [asset.visual, asset.voice].filter(Boolean).join(' · '), paper: true })),
   ]
@@ -576,8 +588,13 @@ export function Studio() {
   React.useEffect(() => {
     if (!id) return undefined
     const onKey = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
       // 有格子放大或大图打开时，Esc 只收回它们
-      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('.md-tile.is-open,.md-viewer') && !/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) closeItem()
+      if (document.querySelector('.md-tile.is-open,.md-viewer')) return
+      // 正在改标题、正文的时候也认 Esc：先把这一格正在编辑的内容提交下去，再退出
+      const active = document.activeElement
+      if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) active.blur()
+      closeItem()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -593,7 +610,7 @@ export function Studio() {
           itemId={item.id}
           head={(
             <>
-              <IconButton icon="chevL" label={t('返回灵感')} onClick={closeItem} />
+              <BackToIdeas />
               <h2>{t('成稿')}</h2>
             </>
           )}
@@ -604,6 +621,7 @@ export function Studio() {
           intro={false}
         />
       </div>
+      <BackToIdeas className="md-studio-back" />
       <button type="button" className="md-chat-toggle" aria-label={t('打开对话')} onClick={() => setDesk(s => ({ studioDock: !s.studioDock }))}><Icon name="chat" size={16} /></button>
       <Sheet key={item.id} item={item} live={live} />
     </div>
