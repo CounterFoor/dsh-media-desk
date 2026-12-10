@@ -67,21 +67,25 @@
 - 张数 = 页数 + 2：封面 `01-cover.png`、内页 `02-page.png…`、尾页 `NN-end.png`，文件名顺序就是发布顺序。
 - 配色：纸 `#F6F3EC`、墨 `#1F1D19`、朱砂 `#B03A2A`；字体 `Microsoft YaHei / PingFang SC`，全部内联 CSS、无外链资源。
 - 封面：栏目 + 日期、kicker、大标题（按字数 108/94/82/74px，`text-wrap:balance`）、副标题、「本期看点」前 3 个小标题、期号水印、话题 chips、「左滑看正文」。
-- 内页：朱砂短线 + 小标题 52px + 正文 37px/行高 2.0，右下页码水印；顶部对齐，翻页时小标题位置一致。
+- 内页：强调短线 + 小标题 52px + 正文自适应字号（≤70 字 46px、≤120 字 40px、更长 36px，行高 1.98），内容块在页内垂直居中；右下页码水印。
+- **模板**（`--template`）：`journal` 期刊米白（默认）、`tech` 暗色科技、`note` 手帐便签、`bold` 大字报红黑。模板只换配色/底纹/数字字体/装饰（胶带、色块、描边水印），版式骨架不变。样例见 `docs/previews/<模板>-cover.png`、`<模板>-page.png`。
+- 模板令牌在 `src/publish/cards.js` 的 `PALETTES`（paper/ink/body/muted/accent/line/soft/grid/numbers/weight/marker/watermark/glow/tape）。
 - 尾页：「今天这些事 / 值得三分钟」+ 结语 + 话题 chips + 「关注我，每天一篇 AI 速览」。
 - 所有文本走 `escapeHtml`，标题里的 HTML 不会被执行。
 
 ### 3.3 CLI
 
 ```bash
-xhs-note --text <正文.md> [--out <目录>] [--publish] [--submit]
-xhs-note --note <note.json> [--out <目录>] [--publish] [--submit]
+xhs-note --text <正文.md> [--out <目录>] [--template <name>] [--publish] [--probe] [--submit]
+xhs-note --note <note.json> [--out <目录>] [--template <name>] [--publish] [--probe] [--submit]
 xhs-note --check        # 浏览器能否打开、小红书是否已登录（只读）
 xhs-note --login        # 打开扫码登录，拿到 web_session 即存
 ```
 
 - 默认输出目录：`~/Documents/自媒体工作台/每日AI汇总-图文/YYYY-MM-DD/`，同时写一份 `note.json` 便于复用结构。
-- `--publish`：填入创作页（标题、正文、图片），**不点发布**；`--submit`：填入后点发布。
+- `--publish`：填入创作页（标题、正文、图片），**不点发布**；`--submit`：填入后点发布（点了会等页面跳走，没跳会重点一次）。
+- `--probe`：只做发布前演练——填完之后找一遍「发布」按钮、确认它不是禁用态，但**不点**，用于验证改版后的选择器还灵不灵。
+- `--template`：图片模板，缺省 `journal`（期刊米白）；也可在 `note.json` 里写 `"template": "tech"`。
 - `--date`（日期与期号来源）、`--brand`（栏目名）、`--title`（覆盖标题）、`--browser`、`--port`。
 - stdout 最后一行是 JSON（`ok/files/published/url/detail`），过程日志在 stderr，便于定时任务里判断成功与否。
 
@@ -94,7 +98,7 @@ xhs-note --login        # 打开扫码登录，拿到 web_session 即存
 3. `DOM.setFileInputFiles` 一次传入全部图片，等标题框出现；
 4. 填标题与正文（正文末尾拼 `#话题`）；
 5. 关掉首次上传后的「图片可以编辑啦」引导层（点「我知道了」），它会挡住标题框；
-6. 只有 `submit` 才点「发布笔记/发布」，并检查 URL 是否离开 `/publish/publish`；
+6. 只有 `submit` 才点「发布」：**这个按钮在 shadow DOM 里**（`querySelectorAll` 完全看不见，按文字点会误点到左侧导航的「发布笔记」），所以用 CDP `DOM.getDocument({pierce:true})` 穿透找到 `button.ce-btn.bg-red`，取盒模型中心派发 `Input.dispatchMouseEvent` 真实点击；点完等 URL 离开 `/publish/publish`，没跳走就再点一次；
 7. 未登录直接报错：「小红书还没有登录，先运行一次 --login 扫码」。
 
 **实测有效的选择器**（2026-12-11，创作页 SPA）：
@@ -105,6 +109,7 @@ xhs-note --login        # 打开扫码登录，拿到 web_session 即存
 | 正文 | `div.tiptap.ProseMirror[contenteditable="true"][role="textbox"]`（TipTap，只认富文本，必须包 `<p>`） |
 | 图片入口 | `input[type=file][accept*="png"]`（页面同时有收视频的 file input，别选错） |
 | 图片编辑 | 「上传图文」标签页（默认停在「上传视频」） |
+| 发布按钮 | `button.ce-btn.bg-red`（**shadow DOM 内**，需 CDP 穿透；同排「暂存离开」是 `ce-btn white`） |
 
 **填完后 `publish()` 会核验**：标题 / 正文任一个回读为空，`filled.missing` 非空，直接返回 `ok:false` + 「自动填入失败：…」，不会假装成功。
 
@@ -120,6 +125,8 @@ xhs-note --login        # 打开扫码登录，拿到 web_session 即存
 | 09:10 | 小红书图文 | 读当天文件 → 跑 CLI `--publish`（默认不点发布），把图和人话结论报出来 |
 
 为什么拆两步：汇总可能晚点、可能改稿；图文任务只读文件，文本一改重跑一遍就行，不用重跑整条汇总。
+
+**到点自动发布**（按需开）。若希望「生成即发布」，再建一个一次性/每日任务：轮询当天的 md（汇总任务可能晚几分钟），文件出现且校验通过后跑 `--template journal --publish --submit`，成功与失败都回一条通知。08:30 这类「生成与发布同一分钟」的排法，必须让发布任务**等文件**而不是固定延时。
 
 ## 4. 失败与回退
 

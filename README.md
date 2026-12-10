@@ -213,13 +213,21 @@ node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md
 # 出图，并填入小红书创作页（打开浏览器，确认后人工点发布）
 node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md --publish
 
+# 发布前演练：只找一遍「发布」按钮、不点（验证选择器有没有失效）
+node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md --probe
+
 # 出图、填入、直接发布
 node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md --submit
+
+# 换模板（journal 期刊米白 = 默认 / tech 暗色科技 / note 手帐便签 / bold 大字报）
+node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md --template tech
 ```
 
 文本里用 `### 小标题` 分页，或者把短行前后留空行也算小标题；第一段只有标题没有正文的那一行会当成封面大标题。想精确控制就用 `--note note.json` 给结构（标题、副标题、结语、话题、每页文案）。
 
-发布走本机浏览器里已登录的小红书账号（`--check` 看状态，`--login` 扫码，登录态会留在浏览器配置目录里）。默认**只填不点发布**，加 `--submit` 才真的发。
+发布走本机浏览器里已登录的小红书账号（`--check` 看状态，`--login` 扫码，登录态会留在浏览器配置目录里）。默认**只填不点发布**，加 `--submit` 才真的发；发布按钮藏在 shadow DOM 里，代码用 CDP 穿透后派发真实鼠标事件点它。
+
+四套图片模板见 [docs/previews](docs/previews)：`journal` 期刊米白（默认，最稳）、`tech` 暗色科技（封面最抓眼）、`note` 手帐便签（最有「人味」）、`bold` 大字报红黑（点击率最高、也最像营销号）。
 
 配合 DSH 的定时任务：08:30 把当天汇总写成 markdown，09:10 跑上面的命令。需求、设计与规格见 [docs/xhs-note.md](docs/xhs-note.md)。
 

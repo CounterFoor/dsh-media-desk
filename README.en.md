@@ -187,6 +187,27 @@ To uninstall, replace `add` with `remove`. Your content stays in `~/.dsh/media-d
 <br>
 
 <a id="what-it-costs"></a>
+## Publish a daily post automatically
+
+Writing is the quick part; laying it out and uploading it is what eats the evening. A recurring task (like the daily AI digest) can hand its text straight to this pipeline:
+
+```bash
+# cards only (1080x1440: cover + one page per item + closing page)
+node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md
+
+# cards + fill the Xiaohongshu creator page (browser opens; you click publish)
+node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md --publish
+
+# cards + fill + publish
+node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md --submit
+```
+
+Use `### Heading` to start a new page, or leave a short line blank-line-separated on both sides; a first section that is only a heading becomes the cover title. Pass `--note note.json` when you want exact control over title, subtitle, closing line, tags and page copy.
+
+Publishing reuses the Xiaohongshu session already signed in inside the local browser (`--check` reports status, `--login` opens the QR code, the session stays in the browser profile). By default it fills the draft **without** clicking publish; add `--submit` when you mean it.
+
+Pair it with DSH schedules: 08:30 writes the digest to markdown, 09:10 runs the command above. Requirements, design and spec live in [docs/xhs-note.md](docs/xhs-note.md).
+
 ## What it costs
 
 The plugin is free and ships with no API keys. Anything that uses a model runs on your own accounts.
