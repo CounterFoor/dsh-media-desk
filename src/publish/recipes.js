@@ -124,10 +124,34 @@ export const RECIPES = {
     },
     async submit(tab, log) {
       log?.('点击小红书「发布」')
-      const clicked = await tab.clickText(['发布笔记', '发布'])
-      if (!clicked) throw new Error('找不到小红书的发布按钮')
-      await sleep(2500)
-      return { published: !(await tab.eval('location.href')).includes('/publish/publish') }
+      // 发布按钮在 shadow DOM 里：普通选择器看不见，走 CDP 穿透 + 真实鼠标事件
+      let url = ''
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const hit = await tab.clickPierced('ce-btn bg-red', { timeout: attempt === 0 ? 120_000 : 20_000 })
+        if (!hit.clicked) {
+          const shot = `${process.env.TEMP || process.env.TMP || '.'}/xhs-submit-timeout.png`
+          await tab.screenshot(shot).catch(() => {})
+          throw new Error(`等了 2 分钟也没点到「发布」，截图在 ${shot}`)
+        }
+        log?.(`已点击「发布」（${hit.x},${hit.y}${attempt ? `，第 ${attempt + 1} 次` : ''}）`)
+        // 发布后页面会离开 /publish/publish；等它跳走，没跳就再点一次
+        for (let i = 0; i < 10; i += 1) {
+          await sleep(1500)
+          url = await tab.eval('location.href').catch(() => '')
+          if (!url.includes('/publish/publish')) return { published: true, url }
+        }
+        await tab.clickText(['确认发布', '确定']).catch(() => false)
+        await sleep(1500)
+      }
+      return { published: false, url }
+    },
+
+    // 只检查「发布」按钮在不在、可不可点，不点（发布前演练用）
+    async probeSubmit(tab) {
+      const ready = await tab.findPierced('ce-btn bg-red', { skipDisabled: true }).catch(() => null)
+      if (ready) return { found: true, disabled: false, box: ready.box, localName: ready.localName }
+      const any = await tab.findPierced('ce-btn bg-red', { skipDisabled: false }).catch(() => null)
+      return { found: false, disabled: Boolean(any), box: any?.box || null }
     },
   },
 

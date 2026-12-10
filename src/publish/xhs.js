@@ -66,7 +66,7 @@ export class NotePublisher {
    * @param {boolean} [options.submit] - 是否真的点「发布」。
    * @param {(message: string) => void} [options.log]
    */
-  async publish({ note, files, submit = false, log = () => {} }) {
+  async publish({ note, files, submit = false, probe = false, log = () => {} }) {
     if (!files?.length) throw new Error('没有可上传的图片')
     await this.settings()
     const recipe = RECIPES.xhs
@@ -84,10 +84,26 @@ export class NotePublisher {
       if (filled.missing?.length) {
         return { ok: false, published: false, filled, url, detail: `自动填入失败：${filled.missing.join('、')}没有填上，请到创作页手动补` }
       }
+      if (probe) {
+        const found = await recipe.probeSubmit(tab)
+        const box = found?.box
+        const size = box ? `${Math.round(box[2] - box[0])}×${Math.round(box[5] - box[1])}` : ''
+        const detail = found?.found
+          ? `自检通过：找到「发布」按钮（${size}，disabled=${Boolean(found.disabled)}），本次未点击`
+          : found?.disabled
+            ? '自检：找到「发布」按钮但仍是禁用态（图片可能还没传完）'
+            : '自检失败：页面上找不到「发布」按钮'
+        return { ok: Boolean(found?.found), published: false, filled, url, detail, probe: found }
+      }
       if (!submit) return { ok: true, published: false, filled, url, detail: '已填入创作页，请人工确认后发布' }
       log('点击发布')
       const result = await recipe.submit(tab, log)
-      return { ok: true, published: Boolean(result.published), url: result.url || url, filled }
+      if (!result.published) {
+        const shot = `${process.env.TEMP || process.env.TMP || '.'}/xhs-publish-failed.png`
+        await tab.screenshot(shot).catch(() => {})
+        return { ok: false, published: false, filled, url: result.url || url, detail: `点了发布但页面没跳走，可能没发出去；截图在 ${shot}` }
+      }
+      return { ok: true, published: true, url: result.url, filled, detail: '已发布' }
     } finally {
       tab.close()
     }

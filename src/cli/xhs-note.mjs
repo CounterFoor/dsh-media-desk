@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dshHome } from '../store.js'
 import { findBrowser } from '../web-image.js'
 import { normalizeNote, noteFromText } from '../publish/note.js'
-import { renderNoteCards } from '../publish/cards.js'
+import { renderNoteCards, TEMPLATES } from '../publish/cards.js'
 import { NotePublisher } from '../publish/xhs.js'
 
 const USAGE = `用法：
@@ -22,21 +22,24 @@ const USAGE = `用法：
   --out <dir>       卡片输出目录（默认 ~/Documents/自媒体工作台/每日AI汇总-图文/YYYY-MM-DD）
   --date <YYYY-MM-DD>  期号与日期（默认今天）
   --brand <name>    栏目名（默认「每日 AI 速览」）
+  --template <name> 图片模板：journal（期刊米白）/ tech（暗色科技）/ note（手帐便签）/ bold（大字报红黑）
   --title <text>    覆盖标题
   --publish         生成后填入小红书创作页（不点发布）
   --submit          生成后直接点发布
+  --probe           只自检「发布」按钮找不找得到（不点），用于发布前演练
   --browser <path>  指定 Chrome/Edge
   --port <n>        DevTools 端口（默认 9333）
 输出：最后一行 stdout 是 JSON 结果，过程日志在 stderr。`
 
 function parseArgs(argv) {
-  const options = { frames: [], publish: false, submit: false, check: false, login: false }
-  const alias = { text: 'text', note: 'note', out: 'out', date: 'date', brand: 'brand', title: 'title', browser: 'browser', port: 'port', issue: 'issue' }
+  const options = { frames: [], publish: false, submit: false, probe: false, check: false, login: false }
+  const alias = { text: 'text', note: 'note', out: 'out', date: 'date', brand: 'brand', title: 'title', browser: 'browser', port: 'port', issue: 'issue', template: 'template' }
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === '--help' || arg === '-h') { options.help = true; continue }
     if (arg === '--publish') { options.publish = true; continue }
     if (arg === '--submit') { options.submit = true; options.publish = true; continue }
+    if (arg === '--probe') { options.probe = true; options.publish = true; continue }
     if (arg === '--check') { options.check = true; continue }
     if (arg === '--login') { options.login = true; continue }
     const match = /^--([a-z]+)(?:=(.*))?$/.exec(arg)
@@ -87,7 +90,9 @@ async function main() {
   const outDir = options.out ? String(options.out) : join(homedir(), 'Documents', '自媒体工作台', '每日AI汇总-图文', date)
   await mkdir(outDir, { recursive: true })
   log(`渲染 ${note.pages.length + 2} 张卡片 → ${outDir}`)
-  const rendered = await renderNoteCards({ note, outDir, brand, date, issue: issueNumber(date), browser: findBrowser() })
+  const template = options.template || source.template || 'journal'
+  if (!TEMPLATES.includes(template)) throw new Error(`未知模板 ${template}，可选：${TEMPLATES.join(' / ')}`)
+  const rendered = await renderNoteCards({ note, outDir, brand, date, issue: issueNumber(date), template, browser: findBrowser() })
   // 顺手存一份 note，明天改文案时可以直接复用结构
   await writeFile(join(outDir, 'note.json'), `${JSON.stringify(note, null, 2)}\n`, 'utf8')
   log(`已生成 ${rendered.files.length} 张图片`)
@@ -95,7 +100,7 @@ async function main() {
   const result = { ok: true, date, dir: rendered.dir, files: rendered.files, title: note.title, tags: note.tags, published: false }
   if (options.publish) {
     log(options.submit ? '填入创作页并点发布' : '填入创作页（不点发布）')
-    const published = await publisher.publish({ note, files: rendered.files, submit: options.submit, log })
+    const published = await publisher.publish({ note, files: rendered.files, submit: options.submit, probe: options.probe, log })
     Object.assign(result, published)
   }
   return result

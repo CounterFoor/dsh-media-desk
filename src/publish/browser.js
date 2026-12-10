@@ -184,6 +184,56 @@ class Tab {
     return Boolean(ok)
   }
 
+  /**
+   * 小红书这类站的发布按钮藏在 shadow DOM 里，`querySelectorAll` 根本看不见，
+   * 只能用 CDP 的 DOM.getDocument({pierce:true}) 穿透找到节点，再按盒模型中心派发真实鼠标事件。
+   */
+  async findPierced(needle, { skipDisabled = true } = {}) {
+    await this.send('DOM.enable')
+    const { root } = await this.send('DOM.getDocument', { depth: -1, pierce: true })
+    const nodes = []
+    const walk = node => {
+      if (!node) return
+      if (Array.isArray(node.children)) node.children.forEach(walk)
+      if (Array.isArray(node.shadowRoots)) node.shadowRoots.forEach(walk)
+      if (node.contentDocument) walk(node.contentDocument)
+      if (node.localName) nodes.push(node)
+    }
+    walk(root)
+    for (const node of nodes) {
+      const attrs = (node.attributes || []).join(' ')
+      if (!attrs.includes(needle)) continue
+      if (skipDisabled && /aria-disabled true| disabled/.test(attrs)) continue
+      const { model } = await this.send('DOM.getBoxModel', { backendNodeId: node.backendNodeId }).catch(() => ({ model: null }))
+      if (!model) continue
+      const box = model.border
+      const width = box[2] - box[0]
+      const height = box[5] - box[1]
+      if (width < 24 || height < 16) continue
+      if (box[1] < 0 || box[1] > 4000) continue
+      return { box, width, height, localName: node.localName, attrs }
+    }
+    return null
+  }
+
+  /** 找到（可穿透 shadow DOM 的）节点并派发真实鼠标点击；找不到就轮询到超时。 */
+  async clickPierced(needle, { timeout = 120_000, pollMs = 2000, skipDisabled = true } = {}) {
+    const started = Date.now()
+    for (;;) {
+      const hit = await this.findPierced(needle, { skipDisabled }).catch(() => null)
+      if (hit) {
+        const x = Math.round((hit.box[0] + hit.box[4]) / 2)
+        const y = Math.round((hit.box[1] + hit.box[5]) / 2)
+        await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+        await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 })
+        await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 })
+        return { clicked: true, x, y, needle, localName: hit.localName }
+      }
+      if (Date.now() - started > timeout) return { clicked: false, needle }
+      await new Promise(resolve => setTimeout(resolve, pollMs))
+    }
+  }
+
   /** 把本地文件塞进 <input type=file>。 */
   async setFiles(selectors, files) {
     const selector = await this.find(selectors)
