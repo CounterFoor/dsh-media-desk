@@ -202,6 +202,27 @@ dsh plugin --profile web add dsh-media-desk
 
 <br>
 
+## 每天自动发一篇图文
+
+日更最费时间的不是写，是排版和上传。「每日 AI 汇总」这类定时任务产出的文本，可以直接变成小红书图文并按天发出：
+
+```bash
+# 只出图（1080×1440，封面 + 每件事一页 + 尾页）
+node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md
+
+# 出图，并填入小红书创作页（打开浏览器，确认后人工点发布）
+node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md --publish
+
+# 出图、填入、直接发布
+node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md --submit
+```
+
+文本里用 `### 小标题` 分页，或者把短行前后留空行也算小标题；第一段只有标题没有正文的那一行会当成封面大标题。想精确控制就用 `--note note.json` 给结构（标题、副标题、结语、话题、每页文案）。
+
+发布走本机浏览器里已登录的小红书账号（`--check` 看状态，`--login` 扫码，登录态会留在浏览器配置目录里）。默认**只填不点发布**，加 `--submit` 才真的发。
+
+配合 DSH 的定时任务：08:30 把当天汇总写成 markdown，09:10 跑上面的命令。需求、设计与规格见 [docs/xhs-note.md](docs/xhs-note.md)。
+
 ## 要花钱吗
 
 插件本身免费开源，不带任何密钥。用到模型的地方，走你自己的账号。
