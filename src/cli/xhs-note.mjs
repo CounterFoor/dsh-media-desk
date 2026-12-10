@@ -102,6 +102,11 @@ async function main() {
     log(options.submit ? '填入创作页并点发布' : '填入创作页（不点发布）')
     const published = await publisher.publish({ note, files: rendered.files, submit: options.submit, probe: options.probe, log })
     Object.assign(result, published)
+    // 发出去才落标记：同一天再有别的任务跑（比如「只填不发」的复核任务），看这个文件就知道该跳过
+    if (published.published) {
+      await writeFile(join(outDir, 'published.json'), `${JSON.stringify({ at: new Date().toISOString(), url: published.url || '', title: note.title, files: rendered.files.length }, null, 2)}\n`, 'utf8')
+      log('已写入发布标记 published.json')
+    }
   }
   return result
 }
