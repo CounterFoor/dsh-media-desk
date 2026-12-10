@@ -168,11 +168,14 @@ class Tab {
     const ok = await this.eval(`(() => {
       const wants = ${JSON.stringify(texts)}
       const nodes = Array.from(document.querySelectorAll(${JSON.stringify(tag + ', [role="button"], span, div')}))
-      const hit = nodes.find(el => {
-        const label = (el.innerText || el.textContent || '').trim()
-        if (!label || label.length > 20) return false
-        return wants.some(want => label === want || label.includes(want))
-      })
+      const label = el => (el.innerText || el.textContent || '').trim()
+      // 先找完全一致的，再退到包含：避免「图文」先命中别处的更长标签
+      const hit = nodes.find(el => wants.includes(label(el))) ||
+        nodes.find(el => {
+          const text = label(el)
+          if (!text || text.length > 20) return false
+          return wants.some(want => text.includes(want))
+        })
       if (!hit) return false
       hit.scrollIntoView({ block: 'center' })
       hit.click()
@@ -185,11 +188,20 @@ class Tab {
   async setFiles(selectors, files) {
     const selector = await this.find(selectors)
     if (!selector) throw new Error('页面上找不到上传文件的入口，平台可能改版了')
-    await this.send('DOM.enable')
-    const { root } = await this.send('DOM.getDocument', { depth: -1, pierce: true })
-    const { nodeId } = await this.send('DOM.querySelector', { nodeId: root.nodeId, selector })
-    if (!nodeId) throw new Error('上传入口还没有出现，请稍后重试')
-    await this.send('DOM.setFileInputFiles', { files, nodeId })
+    // 用 objectId 而不是 DOM.querySelector 的 nodeId：后者在 SPA 里会指到已卸载的旧节点，
+    // Chrome 会报「Node is not a file input element」。
+    const { result } = await this.send('Runtime.evaluate', {
+      expression: `document.querySelector(${JSON.stringify(selector)})`,
+      returnByValue: false,
+    })
+    if (!result?.objectId) throw new Error('上传入口还没有出现，请稍后重试')
+    await this.send('DOM.setFileInputFiles', { files, objectId: result.objectId }).catch(async () => {
+      // 拿到后台节点再试一次，兼容老版本 Chrome
+      const described = await this.send('DOM.describeNode', { objectId: result.objectId }).catch(() => null)
+      const backendNodeId = described?.node?.backendNodeId
+      if (!backendNodeId) throw new Error('浏览器不接受这个上传入口')
+      await this.send('DOM.setFileInputFiles', { files, backendNodeId })
+    })
     return true
   }
 
@@ -305,7 +317,10 @@ export class BrowserBridge {
 
   /** 打开一个页面（用于登录或手动发布），返回标签页。 */
   async open(url) {
-    return this.openTab(url)
+    const tab = await this.openTab(url)
+    // Chrome 的 /json/new 对 ?url= 的处理不稳定（新版会把整串当 URL），显式再导航一次
+    if (url && /^https?:/i.test(url)) await tab.goto(url).catch(() => {})
+    return tab
   }
 
   /** 浏览器启动时创建的空白标签页没必要留着。 */

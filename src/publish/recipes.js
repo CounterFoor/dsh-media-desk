@@ -14,6 +14,22 @@ async function firstVisible(tab, selectors, timeout = 30_000) {
   }
 }
 
+
+/** 等页面上出现某个按钮文字（标签页切换之前先等它渲染出来）。 */
+async function waitLabel(tab, wants, timeout = 30_000) {
+  const started = Date.now()
+  for (;;) {
+    const hit = await tab.eval(`(() => {
+      const wants = ${JSON.stringify(wants)}
+      return [...document.querySelectorAll('div,span,button,[role="button"]')]
+        .some(el => wants.includes((el.innerText || '').trim()))
+    })()`).catch(() => false)
+    if (hit) return true
+    if (Date.now() - started > timeout) return false
+    await sleep(600)
+  }
+}
+
 export const RECIPES = {
   zhihu: {
     name: '知乎',
@@ -52,27 +68,59 @@ export const RECIPES = {
     login: 'https://creator.xiaohongshu.com/login',
     domain: 'xiaohongshu.com',
     cookieNames: ['web_session'],
-    titleSelectors: ['input[placeholder*="标题"]', '.d-text input', 'input[placeholder*="填写标题"]'],
-    editorSelectors: ['.ql-editor', '.d-text [contenteditable="true"]', 'div[contenteditable="true"]'],
+    titleSelectors: ['input[placeholder*="填写标题"]', 'input[placeholder*="标题"]', 'input.d-text'],
+    editorSelectors: ['div.tiptap[contenteditable="true"]', 'div[contenteditable="true"][role="textbox"]', '.ql-editor', 'div[contenteditable="true"]'],
     async fill(tab, payload, files, log) {
       const missing = []
       const isVideo = payload.mode === 'video'
       // 先选图文 / 视频
       const tabLabel = isVideo ? ['上传视频', '视频'] : ['上传图文', '图文']
-      await tab.clickText(tabLabel).catch(() => {})
+      await waitLabel(tab, tabLabel, 30_000)
+      const switched = await tab.clickText(tabLabel).catch(() => false)
+      log?.(switched ? `已切到「${tabLabel[0]}」` : '没找到标签页切换按钮，按当前页面继续')
       await sleep(1500)
-      const selector = await firstVisible(tab, ['input[type=file]'], 45_000)
+      // 只认收图片的入口：停在「上传视频」标签页会把图片传进视频输入框，白跑
+      const selector = (await firstVisible(tab, ['input[type=file][accept*="png"]'], 20_000)) ||
+        (await firstVisible(tab, ['input[type=file]'], 20_000))
       if (!selector) throw new Error('小红书的文件上传入口没有出现')
       await tab.setFiles(['input[type=file]'], files)
       log?.(isVideo ? '已选择视频文件，等待上传和处理' : `已选择 ${files.length} 张图片`)
-      // 视频要等转码，标题框出现说明进入编辑页
-      await firstVisible(tab, this.titleSelectors, 180_000)
+      // 图片/视频上传完才会出现标题框和正文编辑器，慢慢等（视频要转码，可能几分钟）
+      const startedAt = Date.now()
+      let ready = false
+      while (Date.now() - startedAt < 300_000) {
+        const [titleSelector, editorSelector] = await Promise.all([tab.find(this.titleSelectors), tab.find(this.editorSelectors)])
+        if (titleSelector && editorSelector) { ready = true; break }
+        if (Date.now() - startedAt > 30_000 && Date.now() - startedAt < 34_000) log?.('等待图片上传完成…')
+        await sleep(2000)
+      }
+      if (!ready) {
+        const shot = `${process.env.TEMP || process.env.TMP || '.'}/xhs-upload-timeout.png`
+        await tab.screenshot(shot).catch(() => {})
+        throw new Error(`上传后 5 分钟仍没等到标题/正文输入框，截图在 ${shot}`)
+      }
+      // 首次上传图片后小红书会弹「图片可以编辑啦」引导层，挡住按钮，先关掉
+      await tab.clickText(['我知道了', '知道了']).catch(() => false)
+      await sleep(400)
       const title = await tab.fillInput(this.titleSelectors, payload.title)
       if (!title) missing.push('标题')
-      const editor = await tab.fillEditor(this.editorSelectors, { text: payload.desc })
+      // TipTap 只认富文本：把正文按段落包成 <p>，否则换行会被吞掉
+      const paragraphs = String(payload.desc ?? '').split(/\n+/).map(line => line.trim()).filter(Boolean)
+      const escape = value => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      const html = paragraphs.map(line => `<p>${escape(line)}</p>`).join('')
+      const editor = await tab.fillEditor(this.editorSelectors, { html, text: payload.desc })
       if (!editor) missing.push('正文')
-      log?.(`小红书：标题${title ? '已填' : '未找到'}，正文${editor ? '已填' : '未找到'}`)
-      return { missing }
+      await sleep(800)
+      // 回读一次：编辑器的受控状态可能把刚填的内容清掉
+      const state = await tab.eval(`(() => {
+        const titleEl = document.querySelector(${JSON.stringify(this.titleSelectors[0])})
+        const bodyEl = document.querySelector(${JSON.stringify(this.editorSelectors[0])})
+        return { title: String(titleEl?.value || '').trim(), body: String(bodyEl?.innerText || '').trim() }
+      })()`).catch(() => ({ title: '', body: '' }))
+      if (!state.title) missing.push('标题（回读为空）')
+      if (!state.body) missing.push('正文（回读为空）')
+      log?.(`小红书：标题 ${state.title ? `已填「${state.title.slice(0, 12)}${state.title.length > 12 ? '…' : ''}」` : '未填上'}，正文 ${state.body ? `${state.body.length} 字` : '未填上'}`)
+      return { missing, title: state.title, body: state.body.slice(0, 40) }
     },
     async submit(tab, log) {
       log?.('点击小红书「发布」')
