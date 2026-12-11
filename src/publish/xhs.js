@@ -66,7 +66,7 @@ export class NotePublisher {
    * @param {boolean} [options.submit] - 是否真的点「发布」。
    * @param {(message: string) => void} [options.log]
    */
-  async publish({ note, files, submit = false, probe = false, log = () => {} }) {
+  async publish({ note, files, submit = false, probe = false, waitVerify = 0, qrPath = '', log = () => {} }) {
     if (!files?.length) throw new Error('没有可上传的图片')
     await this.settings()
     const recipe = RECIPES.xhs
@@ -97,11 +97,14 @@ export class NotePublisher {
       }
       if (!submit) return { ok: true, published: false, filled, url, detail: '已填入创作页，请人工确认后发布' }
       log('点击发布')
-      const result = await recipe.submit(tab, log)
+      const result = await recipe.submit(tab, log, { waitMs: waitVerify, qrPath })
       if (!result.published) {
         const shot = `${process.env.TEMP || process.env.TMP || '.'}/xhs-publish-failed.png`
         await tab.screenshot(shot).catch(() => {})
-        return { ok: false, published: false, filled, url: result.url || url, detail: `点了发布但页面没跳走，可能没发出去；截图在 ${shot}` }
+        const why = result.needScan
+          ? '点了发布后小红书要求扫码验证，等不到扫码或扫完仍未发出'
+          : '点了发布但页面没跳走，可能没发出去'
+        return { ok: false, published: false, filled, url: result.url || url, detail: `${why}；截图在 ${shot}` }
       }
       return { ok: true, published: true, url: result.url, filled, detail: '已发布' }
     } finally {

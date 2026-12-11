@@ -122,36 +122,59 @@ export const RECIPES = {
       log?.(`小红书：标题 ${state.title ? `已填「${state.title.slice(0, 12)}${state.title.length > 12 ? '…' : ''}」` : '未填上'}，正文 ${state.body ? `${state.body.length} 字` : '未填上'}`)
       return { missing, title: state.title, body: state.body.slice(0, 40) }
     },
-    async submit(tab, log) {
+    async submit(tab, log, { waitMs = 0, qrPath = '' } = {}) {
       log?.('点击小红书「发布」')
       // 发布按钮在 shadow DOM 里：普通选择器看不见，走 CDP 穿透 + 真实鼠标事件
+      const qrShown = () => tab.eval('document.body.innerText.includes("扫码验证")').catch(() => false)
       let url = ''
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        const hit = await tab.clickPierced('ce-btn bg-red', { timeout: attempt === 0 ? 120_000 : 20_000 })
+      let scanned = false
+      // 点发布 → 观察 12s：跳走=成功；弹「扫码验证」=风控要求人工扫码，窗口开着等用户扫
+      for (let round = 0; round < 3; round += 1) {
+        const hit = await tab.clickPierced('ce-btn bg-red', { timeout: round === 0 ? 120_000 : 15_000 })
         if (!hit.clicked) {
           const shot = `${process.env.TEMP || process.env.TMP || '.'}/xhs-submit-timeout.png`
           await tab.screenshot(shot).catch(() => {})
           throw new Error(`等了 2 分钟也没点到「发布」，截图在 ${shot}`)
         }
-        log?.(`已点击「发布」（${hit.x},${hit.y}${attempt ? `，第 ${attempt + 1} 次` : ''}）`)
-        // 发布后页面会离开 /publish/publish；等它跳走，没跳就再点一次
-        for (let i = 0; i < 10; i += 1) {
+        log?.(`已点击「发布」（${hit.x},${hit.y}${round ? `，第 ${round + 1} 次` : ''}）`)
+        const until = Date.now() + 12_000
+        let needScan = false
+        while (Date.now() < until) {
           await sleep(1500)
           url = await tab.eval('location.href').catch(() => '')
-          if (!url.includes('/publish/publish')) return { published: true, url }
+          if (!url.includes('/publish/publish')) return { published: true, url, scanned }
+          if (await qrShown()) { needScan = true; break }
+        }
+        if (needScan) {
+          log?.('小红书要求扫码验证：请在弹出的 Chrome 窗口里用小红书 App 扫码（二维码会自己刷新）')
+          if (qrPath) {
+            // 把二维码抠出来存成图：窗口可能被挡住，图可以直接发到聊天里让用户扫
+            const dataUrl = await tab.eval(`(() => {
+              const pick = el => el && el.width > 120 && el.height > 120 ? (el.toDataURL ? el.toDataURL('image/png') : '') : ''
+              const canvas = [...document.querySelectorAll('canvas')].map(pick).find(Boolean)
+              if (canvas) return canvas
+              const img = [...document.querySelectorAll('img')].find(el => /qr|code/i.test(el.src || '') && el.naturalWidth > 120)
+              return img ? img.src : ''
+            })()`).catch(() => '')
+            if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image')) {
+              const { writeFile } = await import('node:fs/promises')
+              await writeFile(qrPath, Buffer.from(dataUrl.split(',')[1], 'base64')).catch(() => {})
+              log?.(`二维码已保存：${qrPath}`)
+            }
+          }
+          const qrDeadline = Date.now() + Math.max(90_000, Number(waitMs || 0) * 1000)
+          while (Date.now() < qrDeadline) {
+            await sleep(3000)
+            url = await tab.eval('location.href').catch(() => '')
+            if (!url.includes('/publish/publish')) return { published: true, url, scanned: true }
+            if (!(await qrShown())) { scanned = true; break }   // 扫完弹层关掉，再点一次
+          }
+          if (Date.now() >= qrDeadline) return { published: false, url, needScan: true }
         }
         await tab.clickText(['确认发布', '确定']).catch(() => false)
-        await sleep(1500)
+        await sleep(1200)
       }
       return { published: false, url }
-    },
-
-    // 只检查「发布」按钮在不在、可不可点，不点（发布前演练用）
-    async probeSubmit(tab) {
-      const ready = await tab.findPierced('ce-btn bg-red', { skipDisabled: true }).catch(() => null)
-      if (ready) return { found: true, disabled: false, box: ready.box, localName: ready.localName }
-      const any = await tab.findPierced('ce-btn bg-red', { skipDisabled: false }).catch(() => null)
-      return { found: false, disabled: Boolean(any), box: any?.box || null }
     },
   },
 

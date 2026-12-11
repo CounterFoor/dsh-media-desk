@@ -27,12 +27,14 @@ const USAGE = `用法：
   --publish         生成后填入小红书创作页（不点发布）
   --submit          生成后直接点发布
   --probe           只自检「发布」按钮找不找得到（不点），用于发布前演练
+  --wait-verify <s> 点发布后若要求扫码验证，保持窗口等多少秒（默认 0=不等）
+  --qr <path>       扫码弹层出现时，把二维码存成 PNG（方便直接发到聊天里扫）
   --browser <path>  指定 Chrome/Edge
   --port <n>        DevTools 端口（默认 9333）
 输出：最后一行 stdout 是 JSON 结果，过程日志在 stderr。`
 
 function parseArgs(argv) {
-  const options = { frames: [], publish: false, submit: false, probe: false, check: false, login: false }
+  const options = { frames: [], publish: false, submit: false, probe: false, check: false, login: false, waitVerify: 0 }
   const alias = { text: 'text', note: 'note', out: 'out', date: 'date', brand: 'brand', title: 'title', browser: 'browser', port: 'port', issue: 'issue', template: 'template' }
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
@@ -40,6 +42,9 @@ function parseArgs(argv) {
     if (arg === '--publish') { options.publish = true; continue }
     if (arg === '--submit') { options.submit = true; options.publish = true; continue }
     if (arg === '--probe') { options.probe = true; options.publish = true; continue }
+    if (arg === '--wait-verify') { options.waitVerify = Number(argv[++i] || 0); continue }
+    if (arg === '--qr') { options.qrPath = argv[++i] || ''; continue }
+    if (arg.startsWith('--wait-verify=')) { options.waitVerify = Number(arg.slice(14) || 0); continue }
     if (arg === '--check') { options.check = true; continue }
     if (arg === '--login') { options.login = true; continue }
     const match = /^--([a-z]+)(?:=(.*))?$/.exec(arg)
@@ -100,7 +105,7 @@ async function main() {
   const result = { ok: true, date, dir: rendered.dir, files: rendered.files, title: note.title, tags: note.tags, published: false }
   if (options.publish) {
     log(options.submit ? '填入创作页并点发布' : '填入创作页（不点发布）')
-    const published = await publisher.publish({ note, files: rendered.files, submit: options.submit, probe: options.probe, log })
+    const published = await publisher.publish({ note, files: rendered.files, submit: options.submit, probe: options.probe, waitVerify: options.waitVerify, qrPath: options.qrPath, log })
     Object.assign(result, published)
     // 发出去才落标记：同一天再有别的任务跑（比如「只填不发」的复核任务），看这个文件就知道该跳过
     if (published.published) {
