@@ -9,8 +9,16 @@ export const HEADING_MAX = 30
 export const PAGES_MAX = 16
 export const TAGS_MAX = 8
 export const TAG_MAX = 12
+export const SOURCE_MAX = 60
+// 小红书的常规话题盘：正文里没写标签时兜底，别让笔记裸奔
+export const DEFAULT_TAGS = ['AI', '人工智能', '大模型', '科技资讯']
 
 const SENTENCE = /[^。！？!?；;\n]+[。！？!?；;]?/g
+// 每条结论的出处：`来源：xxx` / `出处：xxx` / `〔来源：xxx〕` / `Source: xxx`
+const SOURCE_LINE = /^(?:来源|出处|参考|source|refs?)\s*[:：]\s*(.+)$/i
+// 正文末尾的标签行：`#标签：AI 大模型 多模态` 或 `标签：AI, 大模型`
+const TAGS_LINE = /^#?\s*(?:标签|话题|tags?)\s*[:：]\s*(.+)$/i
+const NUMBERS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟']
 // Markdown 里最常见的几种「小标题」写法：## 标题、【标题】、**标题**、一、标题、1. 标题
 const HEADING = /^(?:#{1,4}\s+|【[^】]+】$|\*\*[^*]+\*\*$|[一二三四五六七八九十]+[、.]\s*|\d{1,2}[.、)]\s*)/
 
@@ -98,13 +106,16 @@ function looksLikeHeading(line) {
 export function noteFromText(text, { kicker = '', subtitle = '' } = {}) {
   const lines = String(text ?? '').replace(/\r/g, '').split('\n')
   const sections = []
+  const tags = []
   let heading = ''
   let body = []
+  let source = ''
   const flush = () => {
     const joined = body.join('\n').trim()
-    if (heading || joined) sections.push({ heading, body: joined })
+    if (heading || joined) sections.push({ heading, body: joined, source })
     heading = ''
     body = []
+    source = ''
   }
   for (let i = 0; i < lines.length; i += 1) {
     const clean = lines[i].trim()
@@ -117,6 +128,19 @@ export function noteFromText(text, { kicker = '', subtitle = '' } = {}) {
       heading = plainLine(clean)
       continue
     }
+    const tagLine = clean.match(TAGS_LINE)
+    if (tagLine) {
+      tags.push(...tagLine[1].split(/[\s,，、#]+/).filter(Boolean))
+      continue
+    }
+    // 出处行允许整行包一层 〔〕（）；只有整行都被包住时才剥壳，括号属于出处本身时保留
+    const wrapped = clean.match(/^[〔(（\[]\s*([\s\S]*?)\s*[〕)）\]]$/)
+    const bare = wrapped ? wrapped[1] : clean
+    const fromLine = bare.match(SOURCE_LINE)
+    if (fromLine) {
+      source = clip(fromLine[1].replace(/[。；;]+$/, '').trim(), SOURCE_MAX)
+      continue
+    }
     body.push(plainLine(clean))
   }
   flush()
@@ -126,6 +150,8 @@ export function noteFromText(text, { kicker = '', subtitle = '' } = {}) {
     if (!parts.length) continue
     pages.push({ heading: clip(section.heading, HEADING_MAX), body: parts[0] })
     for (const part of parts.slice(1)) pages.push({ heading: section.heading ? `${clip(section.heading, HEADING_MAX - 3)}（续）` : '', body: part })
+    // 出处挂在这一段的最后一页：分页后重复出现会显得啰嗦
+    if (section.source) pages[pages.length - 1].source = section.source
   }
   const first = pages[0]
   // 第一段常常只有一个大标题（没正文），它就是这篇的标题；没有就用第一页的小标题
@@ -136,7 +162,7 @@ export function noteFromText(text, { kicker = '', subtitle = '' } = {}) {
     kicker,
     subtitle: clip(subtitle, 46),
     pages: pages.slice(0, PAGES_MAX),
-    tags: [],
+    tags,
   }
 }
 
@@ -152,10 +178,12 @@ export function normalizeNote(input = {}) {
   for (const page of Array.isArray(source.pages) ? source.pages : []) {
     const heading = clip(page?.heading ?? '', HEADING_MAX)
     const body = String(page?.body ?? '').trim()
+    const noteSource = clip(page?.source ?? '', SOURCE_MAX)
     const parts = splitBody(body)
     if (!parts.length) continue
     pages.push({ heading, body: parts[0] })
     for (const part of parts.slice(1)) pages.push({ heading: heading ? `${clip(heading, HEADING_MAX - 3)}（续）` : '', body: part })
+    if (noteSource) pages[pages.length - 1].source = noteSource
   }
   if (!pages.length) throw new Error('图文里没有任何正文，先给 pages 或 text')
   if (pages.length > PAGES_MAX) warnings.push(`内页超过 ${PAGES_MAX} 页，只保留前 ${PAGES_MAX} 页`)
@@ -163,7 +191,13 @@ export function normalizeNote(input = {}) {
   const title = clip(input.title || source.title || '', TITLE_MAX)
   if (!title) throw new Error('标题不能为空')
   // 小红书正文按「1. 小标题 / 正文」排，读起来比「标题：正文」堆叠更顺
-  const listDesc = pages.map((page, i) => (page.heading ? `${i + 1}. ${page.heading}\n${page.body}` : page.body)).join('\n\n')
+  const listDesc = pages
+    .map((page, i) => [
+      page.heading ? `${NUMBERS[i] ?? `${i + 1}.`} ${page.heading}` : '',
+      page.body,
+      page.source ? `📎 来源：${page.source}` : '',
+    ].filter(Boolean).join('\n'))
+    .join('\n\n')
   const desc = clip(input.desc || listDesc, DESC_MAX)
   const rawTags = Array.isArray(input.tags) && input.tags.length ? input.tags : (Array.isArray(source.tags) ? source.tags : [])
   const tags = [...new Set(rawTags.map(tag => clip(String(tag ?? '').replace(/^#+/, ''), TAG_MAX)).filter(Boolean))].slice(0, TAGS_MAX)

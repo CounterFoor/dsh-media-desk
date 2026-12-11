@@ -217,6 +217,10 @@ export function bodyCard(page, { index = 1, total = 1, brand = '每日 AI 速览
     ${theme.weight >= 900 ? `.h2:after{content:"";display:block;width:120px;height:10px;margin-top:20px;background:${theme.accent}}` : ''}
     .text{position:relative;margin:46px 0 0;font-size:${textSize}px;line-height:1.98;color:${theme.body};max-width:902px;white-space:pre-wrap}
     .text strong{color:${theme.ink};font-weight:700;box-shadow:inset 0 -.5em 0 ${theme.marker}}
+    .src{position:relative;margin:54px 0 0;padding-top:20px;max-width:884px;border-top:1px solid ${theme.line};
+      font-size:21px;line-height:1.7;color:${theme.muted};white-space:pre-wrap}
+    .src b{display:inline-block;margin-right:12px;padding:2px 12px;border:1px solid ${theme.accent};color:${theme.accent};
+      font-size:19px;font-weight:400;letter-spacing:.08em;vertical-align:2px}
     .wm-page{position:absolute;right:-8px;bottom:120px;z-index:0;font-family:${theme.numbers};font-size:236px;line-height:1;font-weight:700;
       color:${theme.watermark === 'none' ? 'transparent' : theme.line};letter-spacing:-.04em;
       ${theme.watermark === 'stroke' ? `-webkit-text-stroke:2px ${theme.accent};opacity:.2` : ''}}
@@ -224,6 +228,8 @@ export function bodyCard(page, { index = 1, total = 1, brand = '每日 AI 速览
     ${theme.tape ? `.page:before{content:"";position:absolute;left:0;top:0;width:100%;height:10px;background:${theme.accent};opacity:.5}` : ''}
   `
   const head = page.heading ? `<h2 class="h2">${inlineHtml(page.heading)}</h2>` : ''
+  // 每条结论都要能追溯：论文名/官方博客/产品公告，写在这一页正文下方
+  const src = page.source ? `<div class="src"><b>来源</b>${inlineHtml(page.source)}</div>` : ''
   const body = `
   <div class="top"><div class="brand"><i></i>${escapeHtml(brand)}</div><div>${escapeHtml(label || String(index).padStart(2, '0'))}</div></div>
   <div class="rule"></div>
@@ -232,6 +238,7 @@ export function bodyCard(page, { index = 1, total = 1, brand = '每日 AI 速览
     <div class="tick"></div>
     ${head}
     <p class="text">${inlineHtml(page.body)}</p>
+    ${src}
   </div>
   <div class="foot"><span><b>${String(index).padStart(2, '0')}</b> / ${String(total).padStart(2, '0')}</span><span>${escapeHtml(brand)}</span></div>`
   return shell({ body, extra, theme })

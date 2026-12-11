@@ -19,7 +19,7 @@ test('noteFromText: 独立短行当小标题，第一段当标题', () => {
   assert.equal(note.pages.length, 2)
   assert.equal(note.pages[0].heading, 'Qwen4-VL 放出 1M 上下文版本')
   assert.equal(note.pages[1].heading, 'OpenAI 把「看屏幕」做成了默认能力')
-  assert.match(normalizeNote(note).desc, /^1\. Qwen4-VL 放出 1M 上下文版本/)
+  assert.match(normalizeNote(note).desc, /^1️⃣ Qwen4-VL 放出 1M 上下文版本/)
 })
 
 test('noteFromText: 小标题带 # 前缀会被剥掉，句号结尾的行不当标题', () => {
@@ -80,4 +80,26 @@ test('noteFromText → normalizeNote 端到端', () => {
   assert.equal(note.title, '多模态迎来一次小重构')
   assert.equal(note.pages.length, 2)
   assert.ok(Array.from(note.title).length <= 20)
+})
+
+test('来源行：识别「来源：」并挂到该段最后一页', () => {
+  const text = `# 今天的标题
+
+### 第一条
+第一条正文，讲清楚发生了什么。
+来源：Qwen 官方博客
+
+### 第二条
+第二条正文。
+〔出处：arXiv / CVPR 2026〕`
+  const note = normalizeNote({ ...noteFromText(text), text })
+  assert.equal(note.pages.length, 2)
+  assert.equal(note.pages[0].source, 'Qwen 官方博客')
+  assert.equal(note.pages[1].source, 'arXiv / CVPR 2026')
+  assert.match(note.desc, /1️⃣ 第一条\n第一条正文，讲清楚发生了什么。\n📎 来源：Qwen 官方博客/)
+})
+
+test('来源行：没写出处时页面不带 source', () => {
+  const note = normalizeNote({ title: '标题', pages: [{ heading: '小标题', body: '只有正文。' }] })
+  assert.equal(note.pages[0].source, undefined)
 })

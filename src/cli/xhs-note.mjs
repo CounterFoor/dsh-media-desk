@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dshHome } from '../store.js'
 import { findBrowser } from '../web-image.js'
-import { normalizeNote, noteFromText } from '../publish/note.js'
+import { DEFAULT_TAGS, normalizeNote, noteFromText } from '../publish/note.js'
 import { renderNoteCards, TEMPLATES } from '../publish/cards.js'
 import { NotePublisher } from '../publish/xhs.js'
 
@@ -102,6 +102,8 @@ async function main() {
   await writeFile(join(outDir, 'note.json'), `${JSON.stringify(note, null, 2)}\n`, 'utf8')
   log(`已生成 ${rendered.files.length} 张图片`)
 
+  // 正文没写标签时用常规话题盘兜底：小红书不带话题几乎没有自然流量
+  if (!note.tags?.length) note.tags = DEFAULT_TAGS.slice()
   const result = { ok: true, date, dir: rendered.dir, files: rendered.files, title: note.title, tags: note.tags, published: false }
   if (options.publish) {
     log(options.submit ? '填入创作页并点发布' : '填入创作页（不点发布）')

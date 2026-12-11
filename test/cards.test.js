@@ -74,3 +74,11 @@ test('卡片转义：标题里的 HTML 不会被执行', () => {
   assert.doesNotMatch(html, /<img src=x/)
   assert.match(html, /&lt;img/)
 })
+
+test('内页：有出处时渲染来源行，没有就不渲染', () => {
+  const withSrc = bodyCard({ heading: '小标题', body: '正文。', source: 'Qwen 官方博客' }, { index: 2, total: 4 })
+  assert.match(withSrc, /class="src"/)
+  assert.match(withSrc, /Qwen 官方博客/)
+  const noSrc = bodyCard({ heading: '小标题', body: '正文。' }, { index: 2, total: 4 })
+  assert.doesNotMatch(noSrc, /class="src"/)
+})
