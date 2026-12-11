@@ -227,9 +227,11 @@ node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md --tem
 
 发布走本机浏览器里已登录的小红书账号（`--check` 看状态，`--login` 扫码，登录态会留在浏览器配置目录里）。默认**只填不点发布**，加 `--submit` 才真的发；发布按钮藏在 shadow DOM 里，代码用 CDP 穿透后派发真实鼠标事件点它。
 
+小红书对自动化浏览器会弹「扫码验证」（点发布后要求用 App 扫码，二维码 1 分钟失效），所以无人值守的日更建议只填不发：内容会同步到账号草稿箱，手机上一键发布。真要在电脑上自动发，加 `--wait-verify 900 --qr tmp-qr.png`：它会等扫码并自动确认，同时把二维码存成 PNG 发给你扫。
+
 四套图片模板见 [docs/previews](docs/previews)：`journal` 期刊米白（默认，最稳）、`tech` 暗色科技（封面最抓眼）、`note` 手帐便签（最有「人味」）、`bold` 大字报红黑（点击率最高、也最像营销号）。
 
-配合 DSH 的定时任务：08:30 把当天汇总写成 markdown，09:10 跑上面的命令。需求、设计与规格见 [docs/xhs-note.md](docs/xhs-note.md)。
+配合 DSH 的定时任务：08:30 把当天汇总写成 markdown，同一时刻跑上面的 `--publish` 把图文填进草稿并通知；需要真发时再回一句「现在发」现场扫码。需求、设计与规格见 [docs/xhs-note.md](docs/xhs-note.md)。
 
 ## 要花钱吗
 
