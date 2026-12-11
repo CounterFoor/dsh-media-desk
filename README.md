@@ -231,7 +231,9 @@ node node_modules/dsh-media-desk/src/cli/xhs-note.mjs --text 2026-12-11.md --tem
 
 四套图片模板见 [docs/previews](docs/previews)：`journal` 期刊米白（默认，最稳）、`tech` 暗色科技（封面最抓眼）、`note` 手帐便签（最有「人味」）、`bold` 大字报红黑（点击率最高、也最像营销号）。
 
-配合 DSH 的定时任务：08:30 把当天汇总写成 markdown，同一时刻跑上面的 `--publish` 把图文填进草稿并通知；需要真发时再回一句「现在发」现场扫码。需求、设计与规格见 [docs/xhs-note.md](docs/xhs-note.md)。
+markdown 按小红书的写法组织：`# 标题`（20 字内、带钩子）、每条 `## 小标题` + 40–70 字正文 + 一行 `来源：论文名（arXiv 编号）/ 官方博客`，末尾一行 `#标签：`（5–8 个，大词 + 垂类 + 长尾）。来源会印在每条内页下方，标签会拼进正文；没写标签时自动补一组通用话题。
+
+配合 DSH 的定时任务：08:30 把当天汇总写成 markdown，同一时刻跑上面的 `--publish --submit` 自动发；小红书弹「扫码验证」时，会把二维码推给站内通知、草稿留在 App 草稿箱等一键确认。需求、设计与规格见 [docs/xhs-note.md](docs/xhs-note.md)。
 
 ## 要花钱吗
 
